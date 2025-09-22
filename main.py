@@ -1,17 +1,25 @@
 from fastapi import FastAPI
 from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModelForSequenceClassification
+from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
 import torch
-import torch.nn.functional as F
 
 app = FastAPI()
 
-# ✅ 모델 및 토크나이저 로드 (KcELECTRA)
-tokenizer = AutoTokenizer.from_pretrained("beomi/KcELECTRA-base")
-model = AutoModelForSequenceClassification.from_pretrained("beomi/KcELECTRA-base")
+# ✅ 모델 및 토크나이저 로드 (경량 distilbert)
+MODEL_PATH = "./model/distilbert_model"
+tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
+model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH)
 
-labels = ["very_pos", "pos", "neu", "neg", "very_neg"]
-emojis = ["🤩", "😊", "😐", "🙁", "😡"]
+# ✅ HuggingFace 파이프라인 구성
+sentiment_pipeline = pipeline(
+    "sentiment-analysis",
+    model=model,
+    tokenizer=tokenizer,
+    device=-1  # CPU 강제
+)
+
+labels = ["POSITIVE", "NEGATIVE"]  # DistilBERT는 기본적으로 이 구조
+emojis = ["😊", "🙁"]
 
 # ✅ 감성 분석 요청 구조
 class ReviewInput(BaseModel):
@@ -24,7 +32,7 @@ class ReviewInput(BaseModel):
 class KeywordInput(BaseModel):
     keyword: str
 
-# ✅ 임시 하드코딩된 의미 연관 키워드 매핑
+# ✅ 임시 키워드 매핑
 keyword_mapping = {
     "날씨는 맑음": ["날씨", "맑음", "더움", "시원함"],
     "매콤한 맛": ["매운맛", "고추", "얼큰", "불맛"],
@@ -35,21 +43,24 @@ keyword_mapping = {
 # ✅ 감성 분석 API
 @app.post("/analyze")
 def analyze(input: ReviewInput):
-    inputs = tokenizer(input.text, return_tensors="pt", truncation=True)
     with torch.no_grad():
-        logits = model(**inputs).logits
-        probs = F.softmax(logits / 1.2, dim=-1).tolist()[0]
+        result = sentiment_pipeline(input.text)[0]
 
-    top_idx = int(torch.argmax(torch.tensor(probs)))
+    label = result["label"]
+    score = result["score"]
+
+    if label.upper().startswith("POS"):
+        idx = 0
+    else:
+        idx = 1
+
     return {
         "restaurant_id": input.restaurant_id,
-        "labels": labels,
-        "probs": probs,
-        "top_label": labels[top_idx],
-        "top_prob": probs[top_idx],
+        "label": label,
+        "prob": score,
         "ui": {
-            "emoji": emojis[top_idx],
-            "percent": round(probs[top_idx] * 100)
+            "emoji": emojis[idx],
+            "percent": round(score * 100)
         }
     }
 
@@ -57,5 +68,5 @@ def analyze(input: ReviewInput):
 @app.post("/expand_keywords")
 def expand_keywords(req: KeywordInput):
     input_kw = req.keyword.strip()
-    expanded = keyword_mapping.get(input_kw, [input_kw])  # 없으면 원문 그대로
-    return { "keywords": expanded }
+    expanded = keyword_mapping.get(input_kw, [input_kw])
+    return {"keywords": expanded}

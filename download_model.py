@@ -1,7 +1,8 @@
 from transformers import AutoTokenizer, AutoModelForSequenceClassification
 
-MODEL_NAME = "beomi/KcELECTRA-base"
-SAVE_PATH = "./model/beomi_model"
+# ✅ 경량 모델 (다국어 지원)
+MODEL_NAME = "distilbert-base-multilingual-cased"
+SAVE_PATH = "./model/distilbert_model"
 
 print("📦 모델 다운로드 중...")
 tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)

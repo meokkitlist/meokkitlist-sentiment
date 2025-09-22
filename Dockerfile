@@ -7,6 +7,8 @@ WORKDIR /app
 
 # 파이썬 의존성 설치
 COPY requirements.txt .
+RUN pip install --no-cache-dir --upgrade pip
+RUN pip install --no-cache-dir --force-reinstall "numpy==1.26.4"
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 모델 다운로드 스크립트 복사 & 실행
@@ -16,8 +18,9 @@ RUN python download_model.py
 # FastAPI 코드 복사
 COPY main.py .
 
-# 포트 (Render 기본 권장 포트는 10000)
+# ✅ Render는 기본적으로 $PORT 환경변수 사용
+#    (EXPOSE는 로컬 개발용이며 Render는 무시 가능)
 EXPOSE 10000
 
-# FastAPI 실행
+# FastAPI 실행 (Render에서는 $PORT로 자동 치환됨)
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "10000"]
