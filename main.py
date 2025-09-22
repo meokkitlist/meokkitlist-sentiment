@@ -5,20 +5,33 @@ import torch
 
 app = FastAPI()
 
-# ✅ 모델 및 토크나이저 로드 (경량 distilbert)
-MODEL_PATH = "./model/distilbert_model"
-tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH)
-model = AutoModelForSequenceClassification.from_pretrained(MODEL_PATH)
+# ✅ 지연 로딩(Lazy loading) 방식으로 모델 선언 (처음 요청 시 로드)
+tokenizer = None
+model = None
+sentiment_pipeline = None
 
-# ✅ HuggingFace 파이프라인 구성
-sentiment_pipeline = pipeline(
-    "sentiment-analysis",
-    model=model,
-    tokenizer=tokenizer,
-    device=-1  # CPU 강제
-)
+def load_model():
+    global tokenizer, model, sentiment_pipeline
+    if sentiment_pipeline is None:
+        MODEL_NAME = "distilbert-base-multilingual-cased"
+        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            MODEL_NAME,
+            low_cpu_mem_usage=True,
+            torch_dtype=torch.float16
+        )
+        # 추가 최적화: 동적 양자화 적용 (Linear 레이어만 INT8 변환)
+        model = torch.quantization.quantize_dynamic(
+            model, {torch.nn.Linear}, dtype=torch.qint8
+        )
+        sentiment_pipeline = pipeline(
+            "sentiment-analysis",
+            model=model,
+            tokenizer=tokenizer,
+            device=-1
+        )
 
-labels = ["POSITIVE", "NEGATIVE"]  # DistilBERT는 기본적으로 이 구조
+labels = ["POSITIVE", "NEGATIVE"]
 emojis = ["😊", "🙁"]
 
 # ✅ 감성 분석 요청 구조
@@ -43,16 +56,14 @@ keyword_mapping = {
 # ✅ 감성 분석 API
 @app.post("/analyze")
 def analyze(input: ReviewInput):
+    load_model()
     with torch.no_grad():
         result = sentiment_pipeline(input.text)[0]
 
     label = result["label"]
     score = result["score"]
 
-    if label.upper().startswith("POS"):
-        idx = 0
-    else:
-        idx = 1
+    idx = 0 if label.upper().startswith("POS") else 1
 
     return {
         "restaurant_id": input.restaurant_id,

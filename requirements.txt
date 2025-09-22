@@ -4,3 +4,4 @@ transformers==4.31.0
 torch==2.0.1
 pydantic==1.10.13
 numpy==1.26.4
+accelerate==0.21.0   # low_cpu_mem_usage 사용 시 필요

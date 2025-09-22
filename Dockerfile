@@ -7,20 +7,16 @@ WORKDIR /app
 
 # 파이썬 의존성 설치
 COPY requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip
-RUN pip install --no-cache-dir --force-reinstall "numpy==1.26.4"
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --upgrade pip --root-user-action=ignore
+RUN pip install --no-cache-dir --force-reinstall "numpy==1.26.4" --root-user-action=ignore
+RUN pip install --no-cache-dir -r requirements.txt --root-user-action=ignore
 
-# 모델 다운로드 스크립트 복사 & 실행
-COPY download_model.py .
-RUN python download_model.py
-
-# FastAPI 코드 복사
+# 코드 복사 (모델 다운로드는 실행 시점에 처리 → 빌드 단계에서 메모리 절약)
 COPY main.py .
+COPY download_model.py .
 
-# ✅ Render는 기본적으로 $PORT 환경변수 사용
-#    (EXPOSE는 로컬 개발용이며 Render는 무시 가능)
+# Render는 EXPOSE 무시하지만 로컬 실행 편의를 위해 남겨둠
 EXPOSE 10000
 
-# FastAPI 실행 (Render에서는 $PORT로 자동 치환됨)
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "10000"]
+# ✅ Render는 $PORT 환경변수를 사용하므로 문자열 CMD로 실행해야 포트 치환 가능
+CMD uvicorn main:app --host 0.0.0.0 --port $PORT
