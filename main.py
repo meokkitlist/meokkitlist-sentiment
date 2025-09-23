@@ -1,45 +1,14 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
-import torch
 import os
+import requests
 
 app = FastAPI()
 
-# Lazy-loaded sentiment pipeline and tokenizer
-tokenizer = None
-model = None
-sentiment_pipeline = None
-
-def load_model():
-    """
-    Load the sentiment model only once when first needed.
-    Use a model name from the MODEL_NAME env variable or fall back to a default.
-    Apply low_cpu_mem_usage and dynamic quantization to save memory.
-    """
-    global tokenizer, model, sentiment_pipeline
-    if sentiment_pipeline is None:
-        model_name = os.environ.get("MODEL_NAME", "WhitePeak/bert-base-cased-Korean-sentiment")
-        tokenizer = AutoTokenizer.from_pretrained(model_name)
-        model = AutoModelForSequenceClassification.from_pretrained(
-            model_name,
-            low_cpu_mem_usage=True,
-            torch_dtype=torch.float16  # reduces memory footprint
-        )
-        # Apply dynamic quantization to compress Linear layers to INT8 if possible
-        try:
-            model = torch.quantization.quantize_dynamic(
-                model, {torch.nn.Linear}, dtype=torch.qint8
-            )
-        except Exception:
-            # Quantization can fail for some models; ignore and continue
-            pass
-        sentiment_pipeline = pipeline(
-            "sentiment-analysis",
-            model=model,
-            tokenizer=tokenizer,
-            device=-1  # CPU inference
-        )
+# Hugging Face 모델 정보
+HF_MODEL_ID = os.environ.get("MODEL_NAME", "beomi/KcELECTRA-base-v2022")
+HF_API_URL = f"https://api-inference.huggingface.co/models/{HF_MODEL_ID}"
+HF_HEADERS = {"Authorization": f"Bearer {os.getenv('HF_TOKEN')}"}
 
 # Health check endpoint for Render
 @app.get("/health")
@@ -56,7 +25,7 @@ class ReviewInput(BaseModel):
 class KeywordInput(BaseModel):
     keyword: str
 
-# Example keyword mapping (if used)
+# Example keyword mapping (can be extended)
 keyword_mapping = {
     "날씨는 맑음": ["날씨", "맑음", "더움", "시원함"],
     "매콤한 맛": ["매운맛", "고추", "얼큰", "불맛"],
@@ -64,18 +33,26 @@ keyword_mapping = {
     "바다 보면서 먹기 좋은": ["바다", "뷰맛집", "해산물", "광안리"],
 }
 
-# Sentiment API
+# Sentiment API (calls Hugging Face Inference API)
 @app.post("/analyze")
 def analyze(input: ReviewInput):
-    load_model()
-    # Run the pipeline on the input text
-    result = sentiment_pipeline(input.text)[0]
+    payload = {"inputs": input.text}
+    response = requests.post(HF_API_URL, headers=HF_HEADERS, json=payload)
+
+    if response.status_code == 503:
+        # Model is loading (lazy loading issue on Hugging Face side)
+        raise HTTPException(status_code=503, detail="Model is loading, please retry shortly")
+    if response.status_code != 200:
+        raise HTTPException(status_code=response.status_code, detail=response.text)
+
+    # Hugging Face API 응답은 일반적으로 [{"label": "...", "score": ...}, ...] 형식
+    result = response.json()[0]
     label = result["label"]
     score = float(result["score"])
-    # Map labels to a simple positive/negative with emojis
-    # The underlying model returns 'positive' or 'negative' labels
+
     idx = 0 if label.lower().startswith("pos") else 1
     emojis = ["😊", "🙁"]
+
     return {
         "restaurant_id": input.restaurant_id,
         "label": label,
