@@ -15,5 +15,5 @@ COPY main.py .
 # Render는 EXPOSE 무시하지만 로컬 실행 시 유용
 EXPOSE 10000
 
-# ✅ Render는 자동으로 $PORT 환경변수를 주입하므로 그대로 사용
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "$PORT"]
+# ✅ Render는 자동으로 $PORT 환경변수를 주입 → 쉘 모드로 실행해야 치환됨
+CMD uvicorn main:app --host 0.0.0.0 --port $PORT
