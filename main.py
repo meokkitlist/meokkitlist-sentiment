@@ -5,7 +5,6 @@ import os, requests, time, logging
 
 app = FastAPI(title="Meokkitlist Sentiment API")
 
-# CORS 허용 (필요 시 제한 가능)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -13,12 +12,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 모델 설정
 HF_MODEL_ID = os.getenv("MODEL_NAME", "beomi/KcELECTRA-base-v2022")
 HF_API_URL = f"https://api-inference.huggingface.co/models/{HF_MODEL_ID}"
 HF_HEADERS = {"Authorization": f"Bearer {os.getenv('HF_TOKEN','')}"}
 
-# 요청 스키마
 class ReviewInput(BaseModel):
     text: str
     restaurant_id: str
@@ -28,7 +25,6 @@ class ReviewInput(BaseModel):
 class KeywordInput(BaseModel):
     keyword: str
 
-# 키워드 확장 사전
 keyword_mapping = {
     "날씨는 맑음": ["날씨", "맑음", "더움", "시원함"],
     "매콤한 맛": ["매운맛", "고추", "얼큰", "불맛"],
@@ -36,13 +32,11 @@ keyword_mapping = {
     "바다 보면서 먹기 좋은": ["바다", "뷰맛집", "해산물", "광안리"],
 }
 
-# 디버깅용 라우트 로깅
 @app.on_event("startup")
 def log_routes():
     routes = [f"{','.join(sorted(r.methods))} {r.path}" for r in app.routes if hasattr(r, "methods")]
-    logging.info("🔎 Registered routes:\n" + "\n".join(routes))
+    logging.warning("🔎 Registered routes:\n" + "\n".join(routes))
 
-# 헬스 체크
 @app.get("/")
 def root():
     return {"status": "ok"}
@@ -51,7 +45,6 @@ def root():
 def health():
     return {"status": "OK"}
 
-# 감성 분석
 @app.post("/analyze")
 def analyze(input: ReviewInput):
     payload = {"inputs": input.text}
@@ -83,7 +76,6 @@ def analyze(input: ReviewInput):
 
     raise HTTPException(status_code=500, detail="Failed after retries")
 
-# 키워드 확장
 @app.post("/expand_keywords")
 def expand_keywords(req: KeywordInput):
     kw = req.keyword.strip()
