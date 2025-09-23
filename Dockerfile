@@ -10,5 +10,5 @@ COPY main.py .
 
 EXPOSE 10000
 
-# 쉘 모드로 실행 + root-path 명시
-CMD uvicorn main:app --host 0.0.0.0 --port $PORT --root-path "${FASTAPI_ROOT_PATH}"
+# Render가 $PORT 환경변수를 자동 주입함 (root-path 제거!)
+CMD uvicorn main:app --host 0.0.0.0 --port $PORT
