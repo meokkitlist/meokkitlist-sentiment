@@ -1,21 +1,39 @@
-import os
 from fastapi import FastAPI
 from pydantic import BaseModel
-from huggingface_hub import InferenceClient
+from transformers import AutoTokenizer, AutoModelForSequenceClassification, pipeline
+import torch
 
 app = FastAPI()
 
-# ✅ HuggingFace Inference API 클라이언트
-#    Render 환경변수에 HF_TOKEN 등록 필요
-client = InferenceClient(
-    "nlptown/bert-base-multilingual-uncased-sentiment",
-    token=os.environ.get("HF_TOKEN")
-)
+# ✅ Lazy loading (최초 요청 시 모델 로드)
+tokenizer = None
+model = None
+sentiment_pipeline = None
 
-labels = ["1 star", "2 stars", "3 stars", "4 stars", "5 stars"]
-emojis = ["😡", "🙁", "😐", "😊", "🤩"]
+def load_model():
+    global tokenizer, model, sentiment_pipeline
+    if sentiment_pipeline is None:
+        MODEL_NAME = "jiwonny/koelectra-small-v3-sentiment"
+        tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+        model = AutoModelForSequenceClassification.from_pretrained(
+            MODEL_NAME,
+            low_cpu_mem_usage=True
+        )
+        sentiment_pipeline = pipeline(
+            "sentiment-analysis",
+            model=model,
+            tokenizer=tokenizer,
+            device=-1  # CPU
+        )
 
-# 요청 구조
+# ✅ 라벨 → 이모지 매핑
+label_mapping = {
+    "positive": "😊",
+    "negative": "🙁",
+    "neutral": "😐"
+}
+
+# ✅ 요청 스키마
 class ReviewInput(BaseModel):
     text: str
     restaurant_id: str
@@ -25,7 +43,7 @@ class ReviewInput(BaseModel):
 class KeywordInput(BaseModel):
     keyword: str
 
-# 키워드 매핑
+# ✅ 임시 키워드 매핑
 keyword_mapping = {
     "날씨는 맑음": ["날씨", "맑음", "더움", "시원함"],
     "매콤한 맛": ["매운맛", "고추", "얼큰", "불맛"],
@@ -33,34 +51,35 @@ keyword_mapping = {
     "바다 보면서 먹기 좋은": ["바다", "뷰맛집", "해산물", "광안리"],
 }
 
-# 감성 분석 API
+# ✅ 감성 분석 API
 @app.post("/analyze")
 def analyze(input: ReviewInput):
-    result = client.text_classification(input.text)
-    label = result[0]["label"]
-    score = result[0]["score"]
+    load_model()
+    with torch.no_grad():
+        result = sentiment_pipeline(input.text)[0]
 
-    # 1~5 stars → 인덱스 변환
-    idx = labels.index(label) if label in labels else 2
+    label = result["label"].lower()
+    score = result["score"]
+    emoji = label_mapping.get(label, "❓")
 
     return {
         "restaurant_id": input.restaurant_id,
         "label": label,
         "prob": score,
         "ui": {
-            "emoji": emojis[idx],
+            "emoji": emoji,
             "percent": round(score * 100)
         }
     }
 
-# 키워드 확장 API
+# ✅ 키워드 확장 API
 @app.post("/expand_keywords")
 def expand_keywords(req: KeywordInput):
     input_kw = req.keyword.strip()
     expanded = keyword_mapping.get(input_kw, [input_kw])
     return {"keywords": expanded}
 
-# 루트/헬스체크
+# ✅ 헬스체크 엔드포인트
 @app.get("/")
 def root():
     return {"status": "ok", "message": "Sentiment API is running"}
