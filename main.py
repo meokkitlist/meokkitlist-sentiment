@@ -34,6 +34,11 @@ keyword_mapping = {
 def health():
     return {"status": "OK"}
 
+# Root endpoint (Render 기본 헬스체크 대응)
+@app.get("/")
+def root():
+    return {"status": "ok", "message": "Sentiment API running"}
+
 # Sentiment Analysis API
 @app.post("/analyze")
 def analyze(input: ReviewInput):
