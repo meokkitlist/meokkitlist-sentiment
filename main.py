@@ -1,10 +1,29 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel
 import os
 import requests
 import time
+from fastapi.openapi.utils import get_openapi
 
-app = FastAPI()
+# Root Path 처리
+root_path = os.getenv("FASTAPI_ROOT_PATH", "")
+app = FastAPI(root_path=root_path)
+
+# Swagger UI 경로 오류 방지
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    openapi_schema = get_openapi(
+        title="Meokkitlist Sentiment API",
+        version="1.0.0",
+        description="감성 분석 및 키워드 확장 API",
+        routes=app.routes,
+    )
+    openapi_schema["servers"] = [{"url": root_path or "/"}]
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+app.openapi = custom_openapi
 
 # Hugging Face 모델 정보
 HF_MODEL_ID = os.environ.get("MODEL_NAME", "beomi/KcELECTRA-base-v2022")
@@ -21,7 +40,7 @@ class ReviewInput(BaseModel):
 class KeywordInput(BaseModel):
     keyword: str
 
-# Example keyword mapping
+# 예시 키워드 매핑
 keyword_mapping = {
     "날씨는 맑음": ["날씨", "맑음", "더움", "시원함"],
     "매콤한 맛": ["매운맛", "고추", "얼큰", "불맛"],
@@ -29,33 +48,30 @@ keyword_mapping = {
     "바다 보면서 먹기 좋은": ["바다", "뷰맛집", "해산물", "광안리"],
 }
 
-# Health check
 @app.get("/health")
 def health():
     return {"status": "OK"}
 
-# Root endpoint (Render 기본 헬스체크 대응)
 @app.get("/")
 def root():
     return {"status": "ok", "message": "Sentiment API running"}
 
-# Sentiment Analysis API
 @app.post("/analyze")
 def analyze(input: ReviewInput):
     payload = {"inputs": input.text}
 
-    for attempt in range(3):  # 최대 3번 재시도
+    for attempt in range(3):
         response = requests.post(
             HF_API_URL, headers=HF_HEADERS, json=payload, timeout=30
         )
 
-        if response.status_code == 503:  # 모델 로딩 중
+        if response.status_code == 503:
             if attempt < 2:
                 time.sleep(2)
                 continue
             raise HTTPException(status_code=503, detail="Model is loading, retry later")
 
-        if response.status_code == 429:  # Rate limit 초과
+        if response.status_code == 429:
             if attempt < 2:
                 time.sleep(5)
                 continue
@@ -83,7 +99,6 @@ def analyze(input: ReviewInput):
 
     raise HTTPException(status_code=500, detail="Failed after retries")
 
-# Keyword expansion API
 @app.post("/expand_keywords")
 def expand_keywords(req: KeywordInput):
     input_kw = req.keyword.strip()
