@@ -13,7 +13,6 @@ RUN pip install --no-cache-dir -r requirements.txt --root-user-action=ignore
 
 # 코드 복사 (모델 다운로드는 실행 시점에 처리 → 빌드 단계에서 메모리 절약)
 COPY main.py .
-COPY download_model.py .
 
 # Render는 EXPOSE 무시하지만 로컬 실행 편의를 위해 남겨둠
 EXPOSE 10000

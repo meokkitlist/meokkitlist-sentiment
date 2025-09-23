@@ -5,7 +5,7 @@ import torch
 
 app = FastAPI()
 
-# ✅ 지연 로딩(Lazy loading) 방식으로 모델 선언 (처음 요청 시 로드)
+# ✅ Lazy loading (최초 요청 시 모델 로드)
 tokenizer = None
 model = None
 sentiment_pipeline = None
@@ -18,9 +18,9 @@ def load_model():
         model = AutoModelForSequenceClassification.from_pretrained(
             MODEL_NAME,
             low_cpu_mem_usage=True,
-            torch_dtype=torch.float16
+            torch_dtype=torch.float16  # 메모리 절약
         )
-        # 추가 최적화: 동적 양자화 적용 (Linear 레이어만 INT8 변환)
+        # ✅ 동적 양자화 (INT8 변환으로 추가 최적화)
         model = torch.quantization.quantize_dynamic(
             model, {torch.nn.Linear}, dtype=torch.qint8
         )
@@ -28,20 +28,19 @@ def load_model():
             "sentiment-analysis",
             model=model,
             tokenizer=tokenizer,
-            device=-1
+            device=-1  # CPU
         )
 
 labels = ["POSITIVE", "NEGATIVE"]
 emojis = ["😊", "🙁"]
 
-# ✅ 감성 분석 요청 구조
+# ✅ 요청 스키마
 class ReviewInput(BaseModel):
     text: str
     restaurant_id: str
     source: str
     user_id: str | None = None
 
-# ✅ 키워드 확장 요청 구조
 class KeywordInput(BaseModel):
     keyword: str
 
@@ -62,7 +61,6 @@ def analyze(input: ReviewInput):
 
     label = result["label"]
     score = result["score"]
-
     idx = 0 if label.upper().startswith("POS") else 1
 
     return {
@@ -81,3 +79,12 @@ def expand_keywords(req: KeywordInput):
     input_kw = req.keyword.strip()
     expanded = keyword_mapping.get(input_kw, [input_kw])
     return {"keywords": expanded}
+
+# ✅ 헬스체크 엔드포인트
+@app.get("/")
+def root():
+    return {"status": "ok", "message": "Sentiment API is running"}
+
+@app.get("/health")
+def health():
+    return {"status": "healthy"}
