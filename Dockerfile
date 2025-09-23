@@ -1,3 +1,4 @@
+# Dockerfile (수정본)
 FROM python:3.10-slim
 
 WORKDIR /app
@@ -10,5 +11,5 @@ COPY main.py .
 
 EXPOSE 10000
 
-# Render가 $PORT 환경변수를 자동 주입함 (root-path 제거!)
-CMD uvicorn main:app --host 0.0.0.0 --port $PORT
+# ✅ root-path 제거하고 단순하게 실행
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "10000"]
