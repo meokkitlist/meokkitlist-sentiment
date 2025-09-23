@@ -1,4 +1,7 @@
 fastapi==0.100.0
 uvicorn[standard]==0.22.0
+transformers==4.31.0
+torch==2.0.1
 pydantic==1.10.13
-huggingface_hub==0.23.0
+numpy==1.26.4
+accelerate==0.21.0
